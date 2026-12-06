@@ -14,6 +14,7 @@ class WebkitUISettings(WebKit2.Settings):
         super(WebkitUISettings, self).__init__()
         
         self._set_default_settings()
+        # self.other_set_default_settings()
 
 
     # Note: Highly insecure setup but most "app" like setup I could think of.
@@ -38,6 +39,7 @@ class WebkitUISettings(WebKit2.Settings):
         self.set_enable_webrtc(True)
         self.set_enable_webaudio(True)
         self.set_enable_accelerated_2d_canvas(True)
+        self.set_enable_media_stream(True)
 
         self.set_user_agent(
             f"Mozilla/5.0 (macOS, AArch64) {APP_NAME}/1.0 Chrome/140.0.0 AppleWebKit/537.36 Safari/537.36"

@@ -32,8 +32,8 @@ class ControllerManager(Singleton, dict):
 
     def _crete_controller_message_bus(self) -> ControllerMessageBus:
         controller_message_bus                       = ControllerMessageBus()
-        controller_message_bus.message_to            = self.message_to
         controller_message_bus.message               = self.message
+        controller_message_bus.message_to            = self.message_to
         controller_message_bus.register_controller   = self.register_controller
         controller_message_bus.unregister_controller = self.unregister_controller
 

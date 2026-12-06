@@ -35,8 +35,18 @@ class WebkitUI(WebKit2.WebView):
 
     def _setup_signals(self):
         self.connect("context-menu", self._on_context_menu)
+
         # Note: If you want to change/handle/ignore TLS issues. Not secure to ignore!
         # self.connect("load-failed-with-tls-errors", self._on_tls_errors)
+
+        # Note: If you want to allow camera/mic capture.
+        # self.connect("permission-request", self._on_permission_request)
+
+        # Note: If you want to check webcam is working.
+        # self.connect(
+        #     "notify::camera-capture-state",
+        #     lambda w, p: print("Camera state:", w.get_camera_capture_state())
+        # )
 
     def _subscribe_to_events(self):
         event_system.subscribe(f"ui-message", self.ui_message)
@@ -63,6 +73,20 @@ class WebkitUI(WebKit2.WebView):
         )
 
         webview.load_url(uri)
+        return True
+
+    def _on_permission_request(self, webview, request):
+        if not isinstance(request, WebKit2.UserMediaPermissionRequest): return False
+
+        has_video = request.get_property("is-for-video-device")
+        has_audio = request.get_property("is-for-audio-device")
+
+        print("Camera requested:", has_video)
+        print("Microphone requested:", has_audio)
+
+        # Allow requested media devices
+        request.allow()
+
         return True
 
     def _process_logger_js_message(self, user_content_manager, js_result):
