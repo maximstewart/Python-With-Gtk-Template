@@ -128,7 +128,6 @@ class KeyMapper:
         if char_str in self.states[self.state].held:
             return self.states[self.state].held[char_str]
 
-
     def _key_release_event(self, eve):
         keyname  = self.get_keyname(eve)
         char_str = self.get_char(eve)
@@ -184,4 +183,5 @@ class KeyMapper:
         return Gdk.keyval_name(eve.keyval).lower()
 
     def get_char(self, eve) -> str:
-        return chr( Gdk.keyval_to_unicode(eve.keyval) )
+        codepoint = Gdk.keyval_to_unicode(eve.keyval)
+        return chr(codepoint) if codepoint else ""

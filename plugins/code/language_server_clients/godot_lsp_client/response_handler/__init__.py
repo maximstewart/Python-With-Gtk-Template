@@ -1,0 +1,1 @@
+from .gdscript import GDScriptHandler

@@ -3,13 +3,13 @@
 # Lib imports
 import gi
 gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk
 from gi.repository import Gtk
 
 # Application imports
 from libs.event_factory import Event_Factory
 from libs.dto.states import CursorAction
-
-from ..marker_manager import MarkerManager
+from libs.dto.code.insert_mark_action import InsertMarkAction
 
 from .source_view_base_state import SourceViewsBaseState
 
@@ -20,177 +20,176 @@ class SourceViewsMultiInsertState(SourceViewsBaseState):
         super(SourceViewsMultiInsertState, self).__init__()
 
         self.cursor_action: CursorAction   = None
-        self.marker_manager: MarkerManager = MarkerManager()
 
 
-    def insert_text(self, file, text: str) -> bool:
-        if not self.marker_manager.buffer_markers: return False
+    def _do_modkey_actions(
+        self, source_view, char_key: str, modkeys_states
+    ) -> bool:
+        is_control, \
+        is_shift,   \
+        is_alt       = modkeys_states
 
-        buffer = file.buffer
+        if is_control:
+            if self._do_cut_copy_paste(source_view, char_key):
+                return True
 
-        if buffer.is_processing_completion:
-            return self._insert_completion_text(buffer, text)
+        if is_shift:
+            ...
 
-        def insert_text(start_itr, end_itr = None):
-            if not end_itr:
-                buffer.insert(start_itr, text, -1)
-                return
+        if is_alt:
+            ...
 
-            buffer.delete(start_itr, end_itr)
-            buffer.insert(start_itr, text, -1)
+        return False
 
-        self.marker_manager.apply_to_marks(buffer, insert_text)
-        return True
 
-    def _insert_completion_text(self, buffer, text: str) -> bool:
-        buffer.is_processing_completion = False
+    def _do_delete(
+        self, source_view, char_key: str
+    ) -> bool:
+        if char_key not in {"BACKSPACE", "DELETE"}: return False
 
-        def replace_word(start_itr, end_itr = None):
-            if not end_itr:
-                end_itr = start_itr.copy()
-
-            if not start_itr.starts_word():
-                start_itr.backward_word_start()
-
-            if not end_itr.ends_word():
-                end_itr.forward_word_end()
-
-            buffer.delete(start_itr, end_itr)
-            buffer.insert(start_itr, text, -1)
-
-        self.marker_manager.apply_to_marks(buffer, replace_word)
+        buffer = source_view.get_buffer()
+        buffer.buffer_action_as_user("remove_text_at_markers", char_key)
 
         return True
 
-    def move_cursor(
-        self, source_view, step, count, is_selection,
-        emit = None, ignore_leader: bool = False
-    ):
-        is_forward    = count > 0
-        buffer        = source_view.get_buffer()
+    def _do_cut_copy_paste(self, source_view, char_key: str) -> bool:
+        clipboard = source_view.get_clipboard(Gdk.SELECTION_CLIPBOARD)
+        buffer    = source_view.get_buffer()
 
-        start_mark    = buffer.get_insert()
-        end_mark      = buffer.get_selection_bound()
-        start_itr     = buffer.get_iter_at_mark(start_mark)
-        end_itr       = buffer.get_iter_at_mark(end_mark)
-        has_selection = not start_itr.equal(end_itr)
+        if char_key == "X":
+            text = buffer.buffer_action_as_user("cut_text_at_markers")
+            if text:
+                clipboard.set_text(text, -1)
 
-        step_map      = {
-            Gtk.MovementStep.LOGICAL_POSITIONS: ("char", self.marker_manager.move_by_char),
-            Gtk.MovementStep.VISUAL_POSITIONS:  ("char", self.marker_manager.move_by_char),
-            Gtk.MovementStep.WORDS:             ("word", self.marker_manager.move_by_word),
-            Gtk.MovementStep.DISPLAY_LINES:     ("line", self.marker_manager.move_by_line),
-        }
-
-        kind, move_fn = step_map[step]
-        move_fn(buffer, is_forward, is_selection)
-
-        if ignore_leader: return True
-
-        self.marker_manager._proc_move(
-            buffer,
-            is_forward,
-            is_selection,
-            kind,
-            None,
-            start_mark,
-            end_mark,
-            has_selection,
-            start_itr,
-            end_itr,
-        )
-
-        # self._signal_cursor_moved(source_view, emit)
-
-        return True
-
-    def key_press_event(self, source_view, event, key_mapper):
-        char = key_mapper.get_raw_keyname(event).upper()
-        self.is_control = key_mapper.is_control(event)
-        self.is_shift   = key_mapper.is_shift(event)
-        self.is_super   = key_mapper.is_super(event)
-
-        if char.upper() in ["BACKSPACE", "DELETE", "ENTER"]:
-            self.marker_manager.process_cursor_action(
-                source_view.get_buffer(),
-                char.upper()
-            )
-            return False
-
-        if self._do_cursor_moved(source_view, char):
             return True
 
-        return super().key_press_event(source_view, event, key_mapper)
+        if char_key == "C":
+            text = buffer.buffer_action_as_user("copy_text_at_markers")
+            if text:
+                clipboard.set_text(text, -1)
 
-    def button_press_event(self, source_view, event):
-        return True
+            return True
 
-    def button_release_event(self, source_view, event):
-        self.marker_manager.button_release_event(source_view, event)
+        if char_key == "V":
+            text = clipboard.wait_for_text()
+            if text:
+                buffer.buffer_action_as_user("insert_text_at_markers", text)
 
-    def _do_cursor_moved(self, source_view, char: str):
-        key = char.upper()
-        if key not in {"LEFT", "RIGHT", "UP", "DOWN"}: return False
+            return True
+
+        return False
+
+    def _do_cursor_moved(
+        self, source_view, char_key: str, modkeys_states
+    ) -> bool:
+        if char_key not in {"LEFT", "RIGHT", "UP", "DOWN"}: return False
+
+        is_control, \
+        is_shift,   \
+        is_alt,     \
+        is_super      = modkeys_states
+        is_horizontal = char_key in {"LEFT", "RIGHT"}
+        is_selection  = is_shift
+        leader_only   = is_super
+        emit          = None,
 
         direction = {
             "LEFT":  -1,
             "RIGHT":  1,
             "UP":    -1,
             "DOWN":   1,
-        }[key]
-
-        is_horizontal = key in {"LEFT", "RIGHT"}
+        }[char_key]
 
         step  = \
             Gtk.MovementStep.VISUAL_POSITIONS if is_horizontal else Gtk.MovementStep.DISPLAY_LINES
-        count = direction
-        is_selection = self.is_shift
+        if is_control:
+            step = Gtk.MovementStep.WORDS
 
-        if is_horizontal:
-            if self.is_control:
-                step = Gtk.MovementStep.WORDS
-            if self.is_control and self.is_shift:
-                is_selection = True
-            if self.is_super:
-                return self.move_cursor(
-                    source_view,
-                    step,
-                    count,
-                    is_selection  = False,
-                    emit          = None,
-                    ignore_leader = True,
-                )
-        else:
-            if self.is_super:
-                return self.move_cursor(
-                    source_view,
-                    step,
-                    count,
-                    is_selection,
-                    emit          = None,
-                    ignore_leader = True,
-                )
+        count = direction
 
         return self.move_cursor(
             source_view,
-            step         = step,
-            count        = count,
-            is_selection = is_selection,
+            step,
+            count,
+            is_selection,
+            emit,
+            leader_only
         )
 
-    def _signal_cursor_moved(self, source_view, emit):
-        buffer = source_view.get_buffer()
-        itr    = buffer.get_iter_at_mark( buffer.get_insert() )
-        line   = itr.get_line()
-        char   = itr.get_line_offset()
+    def insert_text(self, file, text: str):
+        return True
 
-        event  = Event_Factory.create_event(
-            "cursor_moved",
-            view   = source_view,
-            buffer = buffer,
-            line   = line,
-            char   = char
-        )
+    def move_cursor(
+        self,
+        source_view,
+        step: Gtk.MovementStep,
+        count: int,
+        is_selection: bool,
+        emit: callable = None,
+        leader_only: bool = False
+    ):
+        is_forward = count > 0
+        buffer     = source_view.get_buffer()
+        step_map   = {
+            Gtk.MovementStep.LOGICAL_POSITIONS: ("char", buffer.move_marks_by_char_logical_positions),
+            Gtk.MovementStep.VISUAL_POSITIONS:  ("char", buffer.move_marks_by_char_visual_positions),
+            Gtk.MovementStep.WORDS:             ("word", buffer.move_marks_by_word),
+            Gtk.MovementStep.DISPLAY_LINES:     ("line", buffer.move_marks_by_line)
+        }
 
-        emit(event)
+        kind, move_fn       = step_map[step]
+        action              = InsertMarkAction()
+        action.is_forward   = is_forward
+        action.is_selection = is_selection
+        action.leader_only  = leader_only
 
+        move_fn(action)
+
+        return True
+
+    def button_press_event(self, source_view, event):
+        return True
+
+    def button_release_event(self, source_view, event):
+        buffer      = source_view.get_buffer()
+        target_iter = buffer.get_target_insert_iter(source_view, event)
+
+        if buffer.remove_insert_mark_by_iter(target_iter):
+            return
+
+        buffer.create_insert_mark(target_iter)
+
+    def key_press_event(self, source_view, event, key_mapper):
+        buffer         = source_view.get_buffer()
+        is_super       = key_mapper.is_super(event)
+        is_future      = key_mapper._key_release_event(event)
+        char_str       = key_mapper.get_char(event)
+        char_key       = key_mapper.get_raw_keyname(event).upper()
+        command        = key_mapper._key_press_event(event)
+        modkeys_states = key_mapper.get_modkeys_states(event)
+
+        if is_future:
+            return True
+
+        if command:
+            response = source_view.command.exec_with_args(
+                command, source_view, char_str, modkeys_states
+            )
+
+            return True if not response else response
+
+        # NOTE: Override default 'move_cursor' event logic
+        if self._do_cursor_moved(source_view, char_key, (*modkeys_states, is_super)):
+            return True
+
+        if self._do_delete(source_view, char_key):
+            return True
+
+        if self._do_modkey_actions(source_view, char_key, modkeys_states):
+            return True
+
+        if not char_str:
+            return True
+
+        buffer.buffer_action_as_user("insert_text_at_markers", char_str)
+        return True
