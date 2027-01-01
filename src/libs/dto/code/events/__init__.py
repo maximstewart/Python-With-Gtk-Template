@@ -4,6 +4,7 @@
 
 
 from .code_event import CodeEvent
+from .shutting_down_event import ShuttingDownEvent
 from .toggle_plugins_ui_event import TogglePluginsUiEvent
 from .create_source_view_event import CreateSourceViewEvent
 from .created_source_view_event import CreatedSourceViewEvent
@@ -35,6 +36,7 @@ from .focused_view_event import FocusedViewEvent
 from .set_active_file_event import SetActiveFileEvent
 
 from .file_path_set_event import FilePathSetEvent
+from .file_type_changed_event import FileTypeChangedEvent
 from .added_new_file_event import AddedNewFileEvent
 from .loaded_new_file_event import LoadedNewFileEvent
 from .popped_file_event import PoppedFileEvent
